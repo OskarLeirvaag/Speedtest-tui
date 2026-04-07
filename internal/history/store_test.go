@@ -16,7 +16,7 @@ func TestStoreSaveAndList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	result := domain.RunResult{
 		ID:           "run-1",

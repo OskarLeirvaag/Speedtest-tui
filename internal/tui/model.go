@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand"
 	"slices"
 	"strings"
@@ -300,7 +301,7 @@ func (m Model) fullView() string {
 		theme.headerMeta.Render("M-Lab NDT7 // neon relay"),
 	)
 
-	background := theme.background.Width(contentWidth).Render(scanlineBackdrop(max(1, contentWidth), 2, trafficIntensity(m.download, m.upload)))
+	background := theme.background.Width(contentWidth).Render(scanlineBackdrop(max(1, contentWidth-1), 2, trafficIntensity(m.download, m.upload)))
 
 	switch m.phase {
 	case phaseConfig:
@@ -317,8 +318,8 @@ func (m Model) fullView() string {
 			lipgloss.Left,
 			header,
 			"",
-			theme.graphPanel.Width(graphWidth).Render(renderTrafficPanel(m.download, m.upload, graphWidth-6)),
-			m.renderMetricRow(theme, contentWidth),
+			theme.graphPanel.Width(graphWidth).Render(renderTrafficPanel(m.download, m.upload, graphWidth-2)),
+			m.renderMetricRow(theme, contentWidth, false),
 			theme.detailPanel.Width(contentWidth).Render(m.renderDiagnosticsPanel()),
 			theme.footer.Width(contentWidth).Render("s stop  │  p print  │  q quit"),
 		)
@@ -328,22 +329,28 @@ func (m Model) fullView() string {
 			lipgloss.Left,
 			header,
 			"",
-			theme.graphPanel.Width(graphWidth).Render(renderTrafficPanel(m.download, m.upload, graphWidth-6)),
-			m.renderMetricRow(theme, contentWidth),
+			theme.graphPanel.Width(graphWidth).Render(renderTrafficPanel(m.download, m.upload, graphWidth-2)),
+			m.renderMetricRow(theme, contentWidth, true),
 			theme.detailPanel.Width(contentWidth).Render(m.renderSummaryPanel()),
 			theme.footer.Width(contentWidth).Render("⏎ rerun  │  p print  │  q quit"),
 		)
 	}
 }
 
-func (m Model) renderMetricRow(theme theme, contentWidth int) string {
-	usable := max(44, contentWidth-1)
-	metricWidth := max(20, usable/2)
-	otherWidth := usable - metricWidth
+func (m Model) renderMetricRow(theme theme, contentWidth int, done bool) string {
+	usable := max(62, contentWidth-6)
+	latencyWidth := max(18, min(22, usable/4))
+	metricWidth := max(20, (usable-latencyWidth)/2)
+	uploadWidth := usable - latencyWidth - metricWidth
+	latencyValue := domain.FormatLatency(m.latency)
+	if done {
+		latencyValue = domain.FormatLatency(summaryLatency(m.result, m.latency))
+	}
 	return lipgloss.JoinHorizontal(
 		lipgloss.Top,
-		theme.downloadPanel.Copy().Width(metricWidth).Render(renderRainPanel("download", summaryValue(m.result, lastValue(m.download), true), 1000, "cyan")),
-		theme.uploadPanel.Copy().Width(otherWidth).Render(renderRainPanel("upload", summaryValue(m.result, lastValue(m.upload), false), 1000, "pink")),
+		theme.downloadPanel.Width(metricWidth).MarginRight(1).Render(renderRainPanel("download", summaryValue(m.result, lastValue(m.download), true), 1000, "cyan", metricWidth-2)),
+		theme.uploadPanel.Width(uploadWidth).MarginRight(1).Render(renderRainPanel("upload", summaryValue(m.result, lastValue(m.upload), false), 1000, "pink", uploadWidth-2)),
+		theme.panelNarrow.Width(latencyWidth).MarginRight(0).Render(renderInfoPanel("latency", latencyValue)),
 	)
 }
 
@@ -372,21 +379,19 @@ func (m Model) renderConfigPanel() string {
 }
 
 func (m Model) renderDiagnosticsPanel() string {
-	lines := []string{
-		"status  │ " + m.statusLine,
-		"profile │ " + m.lastStartedWith.Label,
-		"stage   │ " + string(m.stage),
-		"latency │ " + domain.FormatLatency(m.latency),
+	entries := [][2]string{
+		{"status", m.statusLine},
+		{"profile", m.lastStartedWith.Label},
+		{"stage", string(m.stage)},
+		{"latency", domain.FormatLatency(m.latency)},
 	}
-	keys := sortedKeys(m.diagnostics)
-	for _, key := range keys {
-		value := m.diagnostics[key]
-		lines = append(lines, fmt.Sprintf("%-7s │ %s", key, value))
+	for _, key := range sortedKeys(m.diagnostics) {
+		entries = append(entries, [2]string{key, m.diagnostics[key]})
 	}
 	if m.err != nil {
-		lines = append(lines, "error   │ "+m.err.Error())
+		entries = append(entries, [2]string{"error", m.err.Error()})
 	}
-	return renderListPanel("diagnostics", lines)
+	return renderListPanel("diagnostics", formatEntries(entries))
 }
 
 func (m Model) renderSummaryPanel() string {
@@ -395,26 +400,24 @@ func (m Model) renderSummaryPanel() string {
 		status = "failed"
 	}
 
-	lines := []string{
-		"status   │ " + status,
-		"profile  │ " + m.lastStartedWith.Label,
-		"provider │ " + m.provider.Name(),
-		"download │ " + domain.FormatMbps(summaryValue(m.result, lastValue(m.download), true)),
-		"upload   │ " + domain.FormatMbps(summaryValue(m.result, lastValue(m.upload), false)),
-		"latency  │ " + domain.FormatLatency(summaryLatency(m.result, m.latency)),
+	entries := [][2]string{
+		{"status", status},
+		{"profile", m.lastStartedWith.Label},
+		{"provider", m.providerName()},
+		{"download", domain.FormatMbps(summaryValue(m.result, lastValue(m.download), true))},
+		{"upload", domain.FormatMbps(summaryValue(m.result, lastValue(m.upload), false))},
+		{"latency", domain.FormatLatency(summaryLatency(m.result, m.latency))},
 	}
 	if m.result != nil && m.result.Server.Host != "" {
-		lines = append(lines, "server   │ "+m.result.Server.Host)
+		entries = append(entries, [2]string{"server", m.result.Server.Host})
 	}
-	keys := sortedKeys(m.diagnostics)
-	for _, key := range keys {
-		value := m.diagnostics[key]
-		lines = append(lines, fmt.Sprintf("%-8s │ %s", key, value))
+	for _, key := range sortedKeys(m.diagnostics) {
+		entries = append(entries, [2]string{key, m.diagnostics[key]})
 	}
 	if m.err != nil {
-		lines = append(lines, "error    │ "+m.err.Error())
+		entries = append(entries, [2]string{"error", m.err.Error()})
 	}
-	return renderListPanel("summary", lines)
+	return renderListPanel("summary", formatEntries(entries))
 }
 
 func tickCmd() tea.Cmd {
@@ -540,22 +543,22 @@ func scanlineBackdrop(width, lines int, intensity float64) string {
 	return strings.Join(rows, "\n")
 }
 
-func renderTrafficPanel(download []float64, upload []float64, width int) string {
-	width = max(16, width)
-	label := "◆ TRAFFIC"
-	downloadLine := domain.Sparkline(download, width)
-	uploadLine := domain.Sparkline(upload, width)
+func renderTrafficPanel(download []float64, upload []float64, contentWidth int) string {
+	const labelPrefix = "download │ " // 11 chars — all labels padded to match
+	sparkWidth := max(8, contentWidth-len(labelPrefix))
+	downloadLine := padGraph(domain.Sparkline(download, sparkWidth), sparkWidth)
+	uploadLine := padGraph(invertedSparkline(upload, sparkWidth), sparkWidth)
 	return lipgloss.JoinVertical(
 		lipgloss.Left,
-		label,
-		fmt.Sprintf("down │ %s", colorLine(downloadLine, lipgloss.Color("#58F6FF"))),
-		fmt.Sprintf("up   │ %s", colorLine(uploadLine, lipgloss.Color("#FF4FD8"))),
+		"◆ TRAFFIC",
+		fmt.Sprintf("down     │ %s", colorLine(downloadLine, lipgloss.Color("#58F6FF"))),
+		fmt.Sprintf("up       │ %s", colorLine(uploadLine, lipgloss.Color("#FF4FD8"))),
 		fmt.Sprintf("download │ %s", domain.FormatMbps(lastValue(download))),
 		fmt.Sprintf("upload   │ %s", domain.FormatMbps(lastValue(upload))),
 	)
 }
 
-func renderRainPanel(title string, value float64, maxValue float64, tone string) string {
+func renderRainPanel(title string, value float64, maxValue float64, tone string, contentWidth int) string {
 	label := "◆ " + strings.ToUpper(title)
 	style := lipgloss.NewStyle()
 	direction := "↓"
@@ -570,10 +573,11 @@ func renderRainPanel(title string, value float64, maxValue float64, tone string)
 		style = style.Foreground(lipgloss.Color("#FFB454"))
 	}
 
+	matrixWidth := max(8, contentWidth-2) // subtract ╎ delimiters
 	return lipgloss.JoinVertical(
 		lipgloss.Left,
 		label+" "+direction,
-		style.Render(renderMatrixPanel(value, maxValue, 18, 4)),
+		style.Render(renderMatrixPanel(value, maxValue, matrixWidth, 4)),
 		style.Render(fmt.Sprintf("%s / %.0f Mbps", domain.FormatMbps(value), maxValue)),
 	)
 }
@@ -581,6 +585,20 @@ func renderRainPanel(title string, value float64, maxValue float64, tone string)
 func renderInfoPanel(title string, value string) string {
 	label := "◆ " + strings.ToUpper(title)
 	return lipgloss.JoinVertical(lipgloss.Left, label, value)
+}
+
+func formatEntries(entries [][2]string) []string {
+	maxLen := 0
+	for _, e := range entries {
+		if len(e[0]) > maxLen {
+			maxLen = len(e[0])
+		}
+	}
+	lines := make([]string, len(entries))
+	for i, e := range entries {
+		lines[i] = fmt.Sprintf("%-*s │ %s", maxLen, e[0], e[1])
+	}
+	return lines
 }
 
 func renderListPanel(title string, lines []string) string {
@@ -629,15 +647,15 @@ func newTheme(colored bool) theme {
 
 	return theme{
 		doc:           lipgloss.NewStyle().Padding(1, 2).Background(bg).Foreground(ink),
-		headerBox:     panel.Copy().Foreground(pink).Bold(true),
-		headerMeta:    panel.Copy().BorderForeground(amber).Foreground(cyan),
-		panelWidth:    panel.Copy().Width(28).Height(6),
-		downloadPanel: panel.Copy().Width(28).Height(6).BorderForeground(cyan).Foreground(cyan).Bold(true),
-		uploadPanel:   panel.Copy().Width(28).Height(6).BorderForeground(pink).Foreground(pink).Bold(true),
-		panelNarrow:   panel.Copy().Width(22).Height(6).BorderForeground(pink),
-		panelWide:     panel.Copy().BorderForeground(lipgloss.Color("#8A6FB5")),
-		detailPanel:   panel.Copy().BorderForeground(lipgloss.Color("#8A6FB5")).Height(9),
-		graphPanel:    panel.Copy().BorderForeground(amber).Height(5),
+		headerBox:     panel.Foreground(pink).Bold(true),
+		headerMeta:    panel.BorderForeground(amber).Foreground(cyan),
+		panelWidth:    panel.Width(28).Height(6),
+		downloadPanel: panel.Width(28).Height(6).BorderForeground(cyan).Foreground(cyan).Bold(true),
+		uploadPanel:   panel.Width(28).Height(6).BorderForeground(pink).Foreground(pink).Bold(true),
+		panelNarrow:   panel.Width(22).Height(6).BorderForeground(pink),
+		panelWide:     panel.BorderForeground(lipgloss.Color("#8A6FB5")),
+		detailPanel:   panel.BorderForeground(lipgloss.Color("#8A6FB5")).Height(9),
+		graphPanel:    panel.BorderForeground(amber).Height(5),
 		background:    lipgloss.NewStyle().Foreground(lipgloss.Color("#7B6897")).PaddingLeft(1).PaddingBottom(1),
 		footer:        lipgloss.NewStyle().Foreground(ink).Background(dim).Padding(0, 1).MarginTop(1),
 	}
@@ -645,6 +663,45 @@ func newTheme(colored bool) theme {
 
 func colorLine(text string, color lipgloss.Color) string {
 	return lipgloss.NewStyle().Foreground(color).Render(text)
+}
+
+func invertedSparkline(values []float64, width int) string {
+	if width <= 0 || len(values) == 0 {
+		return ""
+	}
+	chars := []rune(" ▔▀█")
+	if len(values) > width {
+		values = values[len(values)-width:]
+	}
+	maxValue := 0.0
+	for _, v := range values {
+		if v > maxValue {
+			maxValue = v
+		}
+	}
+	if maxValue <= 0 {
+		return strings.Repeat(" ", len(values))
+	}
+	var out strings.Builder
+	for _, v := range values {
+		index := int(math.Round((v / maxValue) * float64(len(chars)-1)))
+		if index < 0 {
+			index = 0
+		}
+		if index >= len(chars) {
+			index = len(chars) - 1
+		}
+		out.WriteRune(chars[index])
+	}
+	return out.String()
+}
+
+func padGraph(text string, width int) string {
+	runes := []rune(text)
+	if len(runes) >= width {
+		return string(runes[:width])
+	}
+	return string(runes) + strings.Repeat(" ", width-len(runes))
 }
 
 func sortedKeys(values map[string]string) []string {

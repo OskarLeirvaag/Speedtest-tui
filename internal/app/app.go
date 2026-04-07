@@ -39,7 +39,7 @@ func (a App) Run(ctx context.Context, args []string) int {
 		return 1
 	}
 	a.store = store
-	defer a.store.Close()
+	defer func() { _ = a.store.Close() }()
 
 	command := "run"
 	if len(args) > 0 {

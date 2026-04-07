@@ -105,8 +105,14 @@ func (p Provider) Run(ctx context.Context, options provider.Options) (<-chan dom
 			result.Diagnostics["latency_probe_error"] = err.Error()
 		}
 
-		downloadCh, err := client.StartDownload(runCtx)
+		// Split remaining time equally between download and upload
+		elapsed := time.Since(result.StartedAt)
+		perDirection := max((timeout-elapsed)/2, 3*time.Second)
+
+		dlCtx, dlCancel := context.WithTimeout(runCtx, perDirection)
+		downloadCh, err := client.StartDownload(dlCtx)
 		if err != nil {
+			dlCancel()
 			failRun(ch, &result, err)
 			return
 		}
@@ -119,6 +125,7 @@ func (p Provider) Run(ctx context.Context, options provider.Options) (<-chan dom
 				ch <- ev
 			}
 		}
+		dlCancel()
 
 		uploadCh, err := client.StartUpload(runCtx)
 		if err != nil {
@@ -251,7 +258,7 @@ func probeLatency(ctx context.Context, server string) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	return time.Since(started), nil
 }

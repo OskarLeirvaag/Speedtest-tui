@@ -5,8 +5,8 @@ import (
 	"net"
 	"testing"
 
-	ndt7 "github.com/m-lab/ndt7-client-go"
 	v2 "github.com/m-lab/locate/api/v2"
+	ndt7 "github.com/m-lab/ndt7-client-go"
 	"github.com/m-lab/ndt7-client-go/spec"
 
 	"github.com/raknoel/speedtest-tui/internal/domain"
@@ -80,7 +80,7 @@ func TestProbeLatencyUsesDefaultTLSPort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("net.Listen() error = %v", err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 
 	done := make(chan struct{})
 	go func() {

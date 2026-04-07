@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -40,8 +39,10 @@ func Snapshot(state string, width, height int) string {
 	model.upload = []float64{12, 40, 60, 90, 120, 180, 240, 310, 350, 390, 430}
 	model.latency = 14 * time.Millisecond
 	model.diagnostics = map[string]string{
-		"backend": "M-Lab NDT7",
-		"server":  "mlab.example.net",
+		"backend":            "M-Lab NDT7",
+		"client_ip":          "192.0.2.10",
+		"download_server_ip": "198.51.100.25",
+		"server":             "mlab.example.net",
 	}
 	model.result = &domain.RunResult{
 		ProviderName: "M-Lab NDT7",
@@ -70,8 +71,4 @@ func Snapshot(state string, width, height int) string {
 	}
 
 	return theme.doc.Render(model.fullView())
-}
-
-func SnapshotHelp() string {
-	return fmt.Sprintln("snapshot  render a plain UTF-8 TUI frame; optional states: config, running, summary")
 }

@@ -113,7 +113,7 @@ func (s *Store) List(ctx context.Context, limit int) ([]domain.RunResult, error)
 	if err != nil {
 		return nil, fmt.Errorf("query runs: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var results []domain.RunResult
 	for rows.Next() {
@@ -154,7 +154,7 @@ func (s *Store) samplesForRun(ctx context.Context, runID string) ([]domain.Sampl
 	if err != nil {
 		return nil, fmt.Errorf("query samples: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []domain.Sample
 	for rows.Next() {

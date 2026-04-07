@@ -100,13 +100,6 @@ func FormatLatency(value time.Duration) string {
 	return value.Round(time.Millisecond).String()
 }
 
-func FormatPercent(done, total int) string {
-	if total <= 0 {
-		return "--"
-	}
-	return fmt.Sprintf("%d%%", int(math.Round(float64(done)/float64(total)*100)))
-}
-
 func Sparkline(values []float64, width int) string {
 	if width <= 0 || len(values) == 0 {
 		return ""
